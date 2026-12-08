@@ -1,0 +1,12 @@
+# tick_bench --rounds 3, WSL2 Ubuntu 24.04 on Windows 11, Release (-O3 via CMake default flags), 2026-12-08
+CPU(s):                                  16
+Model name:                              Intel(R) Core(TM) i5-14450HX
+L2 cache:                                16 MiB (8 instances)
+L3 cache:                                20 MiB (1 instance)
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 3840 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med us   heap p99  pool med us   pool p99  speedup   over budget checksum
+small       10600         22.5       40.0         20.7       36.4    1.09x      0/0      same
+medium     106000        366.0      766.7        293.0      704.9    1.25x      1/0      same
+large      530000       4177.9     6642.0       3232.4     5082.3    1.29x      5/2      same

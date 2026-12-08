@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (Release, -Werror)
+        run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} && cmake --build build -j
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+      - name: Benchmark smoke run (short; numbers from shared CI runners are not quoted)
+        run: ./build/tick_bench --ticks 256 --warmup 64 --rounds 1
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with AddressSanitizer + UBSan
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+          cmake --build build -j
+      - name: Tests under sanitizers
+        run: ctest --test-dir build --output-on-failure
