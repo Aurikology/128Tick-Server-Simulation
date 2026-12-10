@@ -68,3 +68,7 @@ tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool
 
 - A structure-of-arrays layout (positions in one array, velocities in another) as a third arm, to separate "contiguous" from "only the bytes the loop needs".
 - Model a busy allocator: interleave short-lived packet-sized allocations, to measure how much heap scatter real servers add.
+
+## License
+
+[MIT](LICENSE)
