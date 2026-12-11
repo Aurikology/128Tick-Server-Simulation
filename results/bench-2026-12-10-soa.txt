@@ -1,0 +1,24 @@
+tick_bench, three arms (heap / pool / soa). 2026-12-10.
+Intel(R) Core(TM) i5-14450HX, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, -O3, WSL2 Ubuntu 24.04.
+Conditions: laptop ON BATTERY, ~65% background CPU load (browser, Discord). Absolute times are
+slower and noisier than results/bench-2026-12-08.txt (AC power); quote ratios, not microseconds.
+Within a round the arms run back to back (heap, pool, soa), so they share the conditions.
+
+Run 1: tick_bench --rounds 3
+
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 3840 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum
+small       10600      44.6     172.4      36.9     140.6      23.0      75.5   1.21x   1.60x  0/0/0  same
+medium     106000     557.6    1532.4     430.3    1266.0     229.6     501.8   1.30x   1.87x  0/0/0  same
+large      530000    5672.7   14093.7    4285.0   13073.4    2067.8    8826.6   1.32x   2.07x  322/126/59  same
+
+Run 2: tick_bench --players 50000 --shots 5000 --life 96 --rounds 3   (large)
+       tick_bench --players 10000 --shots 1000 --life 96 --rounds 3   (medium)
+
+custom     530000    4872.9    8190.7    4061.0    7271.8    1405.8    3222.6   1.20x   2.89x  30/2/1  same
+custom     106000     444.9     880.7     354.6     769.1     218.6     575.1   1.25x   1.62x  1/0/0  same
+
+Vectorization (g++ -O3 -fopt-info-vec-optimized, include/tick/world.hpp):
+  Columns::axis   loop vectorized using 16 byte vectors (versioned for aliasing)
+  SoaWorld steer  loop vectorized using 16 byte vectors (versioned for aliasing)

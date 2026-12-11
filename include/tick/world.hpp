@@ -1,12 +1,13 @@
-// The simulated server state and one 128 Hz tick, in two memory layouts:
+// The simulated server state and one 128 Hz tick, in three memory layouts:
 //
 //   HeapWorld  every entity is its own `new` allocation, tracked by a vector of pointers.
 //              The way a quick prototype is usually written.
 //   PoolWorld  every entity lives in one SlotMap: packed, allocated once at startup.
+//   SoaWorld   structure of arrays: one array per field, allocated once at startup.
 //
-// Both run the identical workload from the same seed: players move every tick, and players
+// All three run the identical workload from the same seed: players move every tick, and players
 // fire projectiles that fly for a while and then expire, so entities are created and destroyed
-// all match long. The checksum after the run must match between the two, which proves they did
+// all match long. The checksum after the run must match across all three, which proves they did
 // the same work.
 #pragma once
 
@@ -180,6 +181,98 @@ private:
     Rng rng_;
     SlotMap<Entity> players_, shots_;
     std::vector<Handle> player_handles_;
+};
+
+// Structure of arrays: each field in its own array, sized once at startup. A loop streams only
+// the fields it touches (integration reads 24 B per entity instead of a 64 B line), and the
+// flat float loops are simple enough for the compiler to vectorize.
+struct Columns {
+    std::vector<float> px, py, pz, vx, vy, vz, health;
+    std::vector<std::uint32_t> ticks_left, owner, input;
+    std::uint32_t n = 0;
+
+    explicit Columns(std::uint32_t cap)
+        : px(cap), py(cap), pz(cap), vx(cap), vy(cap), vz(cap), health(cap), ticks_left(cap),
+          owner(cap), input(cap) {}
+
+    std::uint32_t capacity() const { return static_cast<std::uint32_t>(px.size()); }
+
+    bool push(const Entity& e) {  // no allocation: a full table refuses, like SlotMap
+        if (n == capacity()) return false;
+        px[n] = e.px; py[n] = e.py; pz[n] = e.pz;
+        vx[n] = e.vx; vy[n] = e.vy; vz[n] = e.vz;
+        health[n] = e.health; ticks_left[n] = e.ticks_left; owner[n] = e.owner; input[n] = e.input;
+        ++n;
+        return true;
+    }
+
+    void swap_remove(std::uint32_t i) {  // the last row moves into i, same order as the others
+        --n;
+        px[i] = px[n]; py[i] = py[n]; pz[i] = pz[n];
+        vx[i] = vx[n]; vy[i] = vy[n]; vz[i] = vz[n];
+        health[i] = health[n]; ticks_left[i] = ticks_left[n]; owner[i] = owner[n]; input[i] = input[n];
+    }
+
+    // One loop per axis: two arrays each, so GCC needs a single alias check to vectorize. With all
+    // three axes in one loop it needs 15 and gives up (checked with -fopt-info-vec).
+    void integrate() {
+        axis(px.data(), vx.data(), n);
+        axis(py.data(), vy.data(), n);
+        axis(pz.data(), vz.data(), n);
+    }
+    static void axis(float* p, const float* v, std::uint32_t count) {
+        for (std::uint32_t i = 0; i < count; ++i) p[i] += v[i] * kDt;
+    }
+
+    double fold_all(double acc, std::uint32_t kind) const {
+        for (std::uint32_t i = 0; i < n; ++i) acc = acc + px[i] * 1e-3 + py[i] * 1e-6 + health[i] * 1e-9 + kind;
+        return acc;
+    }
+};
+
+// Same workload as HeapWorld and PoolWorld, same random sequence, same arithmetic per entity, so
+// the checksum is bit-identical. step() is split into passes: the random draws stay one serial
+// pass in player order, and everything after that is a flat loop over arrays.
+class SoaWorld {
+public:
+    explicit SoaWorld(const Workload& w) : w_(w), rng_(w.seed), players_(w.players), shots_(w.capacity()) {
+        for (std::uint32_t i = 0; i < w.players; ++i) players_.push(make_player(rng_, i));
+    }
+
+    void tick() {
+        const std::uint32_t np = players_.n;
+        for (std::uint32_t i = 0; i < np; ++i) players_.input[i] = rng_.next();  // serial: the RNG
+        for (std::uint32_t i = 0; i < np; ++i) {                                  // steer
+            const std::uint32_t in = players_.input[i];
+            players_.vx[i] = (static_cast<float>(in & 0xFF) - 127.5f) * 0.05f;
+            players_.vy[i] = (static_cast<float>((in >> 8) & 0xFF) - 127.5f) * 0.05f;
+        }
+        players_.integrate();
+        shots_.integrate();  // projectiles draw no random numbers, so moving them first is exact
+        for (std::uint32_t i = 0; i < shots_.n;) {  // expire: same swap-remove order as HeapWorld
+            if (--shots_.ticks_left[i] == 0) {
+                shots_.swap_remove(i);
+            } else {
+                ++i;
+            }
+        }
+        for (std::uint32_t k = 0; k < w_.shots_per_tick; ++k) {
+            const std::uint32_t s = rng_.next() % np;
+            Entity shooter;
+            shooter.px = players_.px[s];
+            shooter.py = players_.py[s];
+            shooter.owner = players_.owner[s];
+            shots_.push(make_projectile(rng_, shooter, w_.projectile_ticks));
+        }
+    }
+
+    std::size_t entities() const { return std::size_t(players_.n) + shots_.n; }
+    double checksum() const { return shots_.fold_all(players_.fold_all(0, 0), 1); }
+
+private:
+    Workload w_;
+    Rng rng_;
+    Columns players_, shots_;
 };
 
 }  // namespace tick
