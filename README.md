@@ -4,14 +4,15 @@
 
 A benchmark of one question that matters for game servers: at 128 ticks per second (7.8 ms per tick), how much does it cost to give every entity its own heap allocation, compared with keeping them all in one pre-allocated pool?
 
-The same simulated match runs in two memory layouts. Players move every tick, and they fire projectiles that fly for 0.75 s and then expire, so entities are created and destroyed for the whole match. Each tick is timed on its own, so the numbers are per-tick latency.
+The same simulated match runs in three memory layouts. Players move every tick, and they fire projectiles that fly for 0.75 s and then expire, so entities are created and destroyed for the whole match. Each tick is timed on its own, so the numbers are per-tick latency.
 
 | Layout | How entities are stored |
 |---|---|
 | `HeapWorld` | One `new` per entity, tracked by a `std::vector<Entity*>`, `delete` on expiry. The usual first prototype. |
 | `PoolWorld` | One `SlotMap<Entity>` sized at startup: live entities packed in one array, no allocation during the match. |
+| `SoaWorld` | Structure of arrays: one array per field (`px`, `vx`, ...), sized at startup. Loops read only the fields they use, and the float loops vectorize. |
 
-Both worlds draw from the same deterministic random sequence and must end with a bit-identical checksum. This proves they did exactly the same work, and the benchmark fails if they don't.
+All three worlds draw from the same deterministic random sequence and must end with a bit-identical checksum. This proves they did exactly the same work, and the benchmark fails if they don't.
 
 ## Results
 
@@ -34,6 +35,22 @@ Both worlds draw from the same deterministic random sequence and must end with a
 - A real server interleaves other allocations (packets, strings), which would scatter heap entities further. That is not modelled here.
 - These numbers come from one laptop under WSL2. CI runs the benchmark only as a smoke test, because shared runners are too noisy to quote.
 
+## Third arm: structure of arrays (2026-12-10)
+
+`SoaWorld` keeps the same work and the same checksum, but stores each field in its own array. It splits a tick into passes. The random draws stay one serial pass in player order. Steering and position integration become flat loops over `float` arrays, which GCC vectorizes with 16-byte SSE vectors (`-fopt-info-vec` output is in the raw file). Integration reads 24 bytes per entity instead of a whole 64-byte line.
+
+Two runs, same build. **The laptop was on battery with heavy background load**, so the absolute times are about 2x the table above and are not quoted. The three arms run back to back within each round, so the ratios are a fair comparison. ([raw output](results/bench-2026-12-10-soa.txt))
+
+| Size | Pool vs heap (median) | SoA vs pool (median) | SoA vs pool (p99) |
+|---|---|---|---|
+| small: 10,600 entities | 1.21x | 1.60x | 1.86x |
+| medium: 106,000 | 1.25x to 1.30x | 1.62x to 1.87x | 1.34x to 2.52x |
+| large: 530,000 | 1.20x to 1.32x | 2.07x to 2.89x | 1.48x to 2.26x |
+
+**What this shows.** Packing the entities contiguously (the pool) was worth about 1.2-1.3x. Splitting the fields apart was worth another 1.6-2.9x on top of that, and the gain was largest at the largest size, where the working set is far bigger than the L3 cache. For this loop, which bytes you stream matters more than whether they are contiguous.
+
+**What it does not show.** The SoA arm changes two things at once: the layout, and loops that layout makes vectorizable. This benchmark does not separate them. The spread between runs comes from a loaded machine. Clean numbers on AC power are still to be measured.
+
 ## The pool: `include/tick/slot_map.hpp`
 
 A fixed-capacity slot map with generational handles:
@@ -48,7 +65,7 @@ A fixed-capacity slot map with generational handles:
 ```bash
 cmake -S . -B build          # Release by default; -Werror on GCC/Clang, /WX on MSVC
 cmake --build build
-ctest --test-dir build       # 30 checks: SlotMap behaviour + both worlds bit-identical
+ctest --test-dir build       # 41 checks: SlotMap, SoA columns, all three worlds bit-identical
 ./build/tick_bench           # the three sizes above
 ./build/tick_bench --players 20000 --shots 3000 --life 96 --ticks 3840 --rounds 3
 ```
@@ -59,14 +76,15 @@ CI builds with GCC and Clang (warnings as errors), runs the tests, and runs them
 
 ```
 include/tick/slot_map.hpp   the pool
-include/tick/world.hpp      Entity (64 B, one cache line), the workload, HeapWorld and PoolWorld
+include/tick/world.hpp      Entity (64 B, one cache line), the workload, HeapWorld, PoolWorld, SoaWorld
 src/bench.cpp               per-tick timing, percentiles, budget misses, checksum check
-tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool, worlds identical
+tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool, SoA columns, worlds identical
 ```
 
 ## Next
 
-- A structure-of-arrays layout (positions in one array, velocities in another) as a third arm, to separate "contiguous" from "only the bytes the loop needs".
+- Re-run all three arms on AC power with the machine idle, and replace both tables with one.
+- Split the SoA gain into its two parts: run the SoA arm with vectorization off (`-fno-tree-vectorize`).
 - Model a busy allocator: interleave short-lived packet-sized allocations, to measure how much heap scatter real servers add.
 
 ## License

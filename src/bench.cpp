@@ -1,4 +1,4 @@
-// Runs the same 128 Hz workload in HeapWorld and PoolWorld and reports per-tick time.
+// Runs the same 128 Hz workload in HeapWorld, PoolWorld and SoaWorld and reports per-tick time (us).
 //
 //   tick_bench                         the three preset sizes, 2 rounds each, arms alternating
 //   tick_bench --players 10000 --shots 2000 --life 96 --ticks 3840 --rounds 3
@@ -56,21 +56,21 @@ double median_of(std::vector<double> v) {
 }
 
 int bench(const char* name, const Workload& w, int warmup, int ticks, int rounds) {
-    std::vector<double> heap_med, pool_med, heap_p99, pool_p99;
-    Stats h, p;
-    for (int r = 0; r < rounds; ++r) {
+    std::vector<double> hm, pm, sm, hp, pp, sp;
+    Stats h, p, s;
+    for (int r = 0; r < rounds; ++r) {  // arms alternate within each round
         h = run<HeapWorld>(w, warmup, ticks);
         p = run<PoolWorld>(w, warmup, ticks);
-        heap_med.push_back(h.median);
-        pool_med.push_back(p.median);
-        heap_p99.push_back(h.p99);
-        pool_p99.push_back(p.p99);
+        s = run<SoaWorld>(w, warmup, ticks);
+        hm.push_back(h.median); pm.push_back(p.median); sm.push_back(s.median);
+        hp.push_back(h.p99); pp.push_back(p.p99); sp.push_back(s.p99);
     }
-    const bool same = h.checksum == p.checksum && h.entities == p.entities;
-    const double hm = median_of(heap_med), pm = median_of(pool_med);
-    std::printf("%-7s %9zu %12.1f %10.1f %12.1f %10.1f %7.2fx %6d/%-6d %s\n", name, p.entities, hm,
-                median_of(heap_p99), pm, median_of(pool_p99), hm / pm, h.over_budget, p.over_budget,
-                same ? "same" : "DIFFERENT");
+    const bool same = h.checksum == p.checksum && h.entities == p.entities && s.checksum == p.checksum &&
+                      s.entities == p.entities;
+    const double H = median_of(hm), P = median_of(pm), S = median_of(sm);
+    std::printf("%-7s %9zu %9.1f %9.1f %9.1f %9.1f %9.1f %9.1f %6.2fx %6.2fx  %d/%d/%d  %s\n", name, p.entities, H,
+                median_of(hp), P, median_of(pp), S, median_of(sp), H / P, P / S, h.over_budget, p.over_budget,
+                s.over_budget, same ? "same" : "DIFFERENT");
     return same ? 0 : 1;
 }
 
@@ -78,8 +78,8 @@ void header(int warmup, int ticks, int rounds) {
     std::printf("128 Hz: %.1f us budget per tick. %d warm-up + %d timed ticks per round, %d rounds, "
                 "median of rounds.\n\n",
                 kTickBudgetUs, warmup, ticks, rounds);
-    std::printf("%-7s %9s %12s %10s %12s %10s %8s %13s %s\n", "size", "entities", "heap med us",
-                "heap p99", "pool med us", "pool p99", "speedup", "over budget", "checksum");
+    std::printf("%-7s %9s %9s %9s %9s %9s %9s %9s %7s %7s  %s  %s\n", "size", "entities", "heap med", "heap p99",
+                "pool med", "pool p99", "soa med", "soa p99", "pool/h", "soa/p", "over budget h/p/s", "checksum");
 }
 
 }  // namespace

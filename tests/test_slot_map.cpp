@@ -88,15 +88,35 @@ static void worlds_do_identical_work() {
     for (Workload w : {Workload{50, 7, 5, 1}, Workload{300, 40, 96, 2}}) {
         HeapWorld heap(w);
         PoolWorld pool(w);
+        SoaWorld soa(w);
         for (int t = 0; t < 400; ++t) {
             heap.tick();
             pool.tick();
+            soa.tick();
         }
         check(heap.entities() == pool.entities(), "same entity count after 400 ticks");
         check(heap.checksum() == pool.checksum(), "bit-identical checksum after 400 ticks");
+        check(soa.entities() == pool.entities(), "SoA: same entity count after 400 ticks");
+        check(soa.checksum() == pool.checksum(), "SoA: bit-identical checksum after 400 ticks");
         check(pool.entities() == w.players + std::size_t(w.shots_per_tick) * w.projectile_ticks,
               "steady state is players + shots * lifetime");
     }
+}
+
+static void columns_swap_remove_and_full() {
+    Columns c(3);
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        Entity e;
+        e.px = static_cast<float>(i);
+        e.owner = i;
+        check(c.push(e), "push " + std::to_string(i) + " fits");
+    }
+    check(!c.push(Entity{}) && c.n == 3, "a full table refuses and does not grow");
+    const float* base = c.px.data();
+    c.swap_remove(0);
+    check(c.n == 2 && c.px[0] == 2.0f && c.owner[0] == 2, "swap_remove moves the last row into the hole");
+    check(c.px[1] == 1.0f && c.owner[1] == 1, "the other row is untouched");
+    check(c.px.data() == base, "storage never moves");
 }
 
 int main() {
@@ -107,6 +127,7 @@ int main() {
     handle_at_matches();
     no_reallocation();
     bad_capacity_throws();
+    columns_swap_remove_and_full();
     worlds_do_identical_work();
     std::printf("%d checks, %d failed\n", checks, failures);
     return failures;
