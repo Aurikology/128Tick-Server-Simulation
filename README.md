@@ -14,6 +14,13 @@ The same simulated match runs in three memory layouts. Players move every tick, 
 
 All three worlds draw from the same deterministic random sequence and must end with a bit-identical checksum. This proves they did exactly the same work, and the benchmark fails if they don't.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/tick-dark.svg">
+  <img alt="Per-tick time at 530,000 entities against the 7.8 ms budget: heap 4.27 ms median, pool 3.30 ms, structure of arrays with the vectorizer off 1.54 ms, structure of arrays 1.10 ms (3.9x the heap), all with the same checksum." src="docs/img/tick-light.svg" width="100%">
+</picture>
+
+Drawn by `scripts/plot_readme.py` from [the raw output](results/bench-2026-12-14-vec-split.txt) analysed below.
+
 ## Results
 
 `tick_bench --rounds 3`, 30 s of match time per round (3,840 ticks after 256 warm-up ticks). Each figure is the median of the 3 rounds, and the three arms run back to back inside each round. Two full runs on AC power, given as a range. Intel i5-14450HX (20 MB L3), GCC 13.3, `-O3`, WSL2 Ubuntu 24.04, 2026-12-14 ([raw output](results/bench-2026-12-14-vec-split.txt)).
