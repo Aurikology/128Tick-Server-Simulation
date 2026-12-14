@@ -18,6 +18,14 @@ endif()
 add_executable(tick_bench src/bench.cpp)
 target_link_libraries(tick_bench PRIVATE tick)
 
+# Same benchmark with the auto-vectorizer off, to split the SoA gain into
+# "layout" and "vectorized loops" (README, third arm).
+if(NOT MSVC)
+  add_executable(tick_bench_novec src/bench.cpp)
+  target_link_libraries(tick_bench_novec PRIVATE tick)
+  target_compile_options(tick_bench_novec PRIVATE -fno-tree-vectorize)
+endif()
+
 add_executable(tick_tests tests/test_slot_map.cpp)
 target_link_libraries(tick_tests PRIVATE tick)
 

@@ -16,40 +16,40 @@ All three worlds draw from the same deterministic random sequence and must end w
 
 ## Results
 
-`tick_bench --rounds 3`, 30 s of match time per round (3,840 ticks after 256 warm-up ticks). Each figure is the median of the 3 rounds, with the arms alternating. Intel i5-14450HX (20 MB L3), GCC 13.3, `-O3`, WSL2 Ubuntu 24.04 ([raw output](results/bench-2026-12-08.txt)).
+`tick_bench --rounds 3`, 30 s of match time per round (3,840 ticks after 256 warm-up ticks). Each figure is the median of the 3 rounds, and the three arms run back to back inside each round. Two full runs on AC power, given as a range. Intel i5-14450HX (20 MB L3), GCC 13.3, `-O3`, WSL2 Ubuntu 24.04, 2026-12-14 ([raw output](results/bench-2026-12-14-vec-split.txt)).
 
-| Size | Entities | Heap: median / p99 per tick | Pool: median / p99 per tick | Speedup (median) | Ticks over 7.8 ms (heap / pool) |
-|---|---|---|---|---|---|
-| small: 1,000 players | 10,600 | 22.5 / 40.0 µs | 20.7 / 36.4 µs | 1.09x | 0 / 0 |
-| medium: 10,000 players | 106,000 | 366 / 767 µs | 293 / 705 µs | 1.25x | 1 / 0 |
-| large: 50,000 players | 530,000 | 4,178 / 6,642 µs | 3,232 / 5,082 µs | 1.29x | 5 / 2 |
+| Size | Entities | Heap: median / p99 per tick | Pool: median / p99 | SoA: median / p99 | Pool vs heap | SoA vs pool | Ticks over 7.8 ms (heap / pool / SoA) |
+|---|---|---|---|---|---|---|---|
+| small: 1,000 players | 10,600 | 22.0-22.4 / 43-62 µs | 21.2-21.3 / 43-60 µs | 13.2-14.1 / 28-37 µs | 1.03-1.06x | 1.50-1.61x | 0 / 0 / 0 |
+| medium: 10,000 players | 106,000 | 368-369 / 810-902 µs | 284-291 / 629-719 µs | 168-170 / 334-431 µs | 1.26-1.30x | 1.69-1.71x | 0 / 0 / 0 |
+| large: 50,000 players | 530,000 | 4,177-4,371 / 6,901-7,356 µs | 3,279-3,319 / 5,705-5,944 µs | 1,097-1,099 / 2,413-2,483 µs | 1.26-1.33x | 2.98-3.02x | 18 / 1-5 / 0 |
 
 **What this shows.**
-- At 10k entities (680 KB) everything fits in cache, and the layout barely matters.
-- Once the entities outgrow the caches (530k × 64 B = 34 MB, against a 20 MB L3), the pool is about 1.3x faster at the median and at p99.
-- At the large size, the heap version missed the 7.8 ms budget on more ticks.
+- At 10k entities (680 KB) everything fits in cache, and pool vs heap barely matters.
+- Once the entities outgrow the caches (530k × 64 B = 34 MB, against a 20 MB L3), the pool is about 1.3x faster than the heap at the median and at p99.
+- Splitting the fields apart (SoA) is worth another 1.5-3x on top of the pool, and the gain grows with size. At the large size SoA never missed the 7.8 ms budget; the heap missed it on 18 of 3,840 ticks.
 
 **What it does not show.**
-- The gain is smaller than "pools are 10x faster" folklore. glibc's allocator hands freed 64-byte chunks back in LIFO order, so heap entities in a single-purpose process stay fairly close together.
+- The pool gain is smaller than "pools are 10x faster" folklore. glibc's allocator hands freed 64-byte chunks back in LIFO order, so heap entities in a single-purpose process stay fairly close together.
 - Each tick also does real work: an input per player, position integration and a random draw per entity. Memory is only part of the cost.
 - A real server interleaves other allocations (packets, strings), which would scatter heap entities further. That is not modelled here.
-- These numbers come from one laptop under WSL2. CI runs the benchmark only as a smoke test, because shared runners are too noisy to quote.
+- These numbers come from one laptop under WSL2. CI runs the benchmark only as a smoke test, because shared runners are too noisy to quote. Earlier runs, including one on battery: [2026-12-08](results/bench-2026-12-08.txt), [2026-12-10](results/bench-2026-12-10-soa.txt).
 
-## Third arm: structure of arrays (2026-12-10)
+## Where the SoA gain comes from: layout vs SIMD
 
-`SoaWorld` keeps the same work and the same checksum, but stores each field in its own array. It splits a tick into passes. The random draws stay one serial pass in player order. Steering and position integration become flat loops over `float` arrays, which GCC vectorizes with 16-byte SSE vectors (`-fopt-info-vec` output is in the raw file). Integration reads 24 bytes per entity instead of a whole 64-byte line.
+`SoaWorld` stores each field in its own array (`px`, `vx`, ...) and splits a tick into passes. The random draws stay one serial pass in player order; steering and position integration become flat loops over `float` arrays. That changes two things at once: which bytes each loop streams (integration reads 24 bytes per entity instead of a whole 64-byte line), and whether the loops can use SIMD.
 
-Two runs, same build. **The laptop was on battery with heavy background load**, so the absolute times are about 2x the table above and are not quoted. The three arms run back to back within each round, so the ratios are a fair comparison. ([raw output](results/bench-2026-12-10-soa.txt))
+To separate them, the build also produces `tick_bench_novec`: the same source compiled with `-fno-tree-vectorize`. GCC's `-fopt-info-vec-optimized` reports 18 vectorized loops in the normal build and 0 in this one. Same two runs as above:
 
-| Size | Pool vs heap (median) | SoA vs pool (median) | SoA vs pool (p99) |
+| Size | SoA vs pool, vectorizer off (layout alone) | SoA, vectorizer on vs off (SIMD) | SoA vs pool, both |
 |---|---|---|---|
-| small: 10,600 entities | 1.21x | 1.60x | 1.86x |
-| medium: 106,000 | 1.25x to 1.30x | 1.62x to 1.87x | 1.34x to 2.52x |
-| large: 530,000 | 1.20x to 1.32x | 2.07x to 2.89x | 1.48x to 2.26x |
+| small: 10,600 entities | 1.04-1.05x | 1.55-1.63x | 1.50-1.61x |
+| medium: 106,000 | 1.24-1.27x | 1.43-1.44x | 1.69-1.71x |
+| large: 530,000 | 2.28-2.43x | 1.38-1.43x | 2.98-3.02x |
 
-**What this shows.** Packing the entities contiguously (the pool) was worth about 1.2-1.3x. Splitting the fields apart was worth another 1.6-2.9x on top of that, and the gain was largest at the largest size, where the working set is far bigger than the L3 cache. For this loop, which bytes you stream matters more than whether they are contiguous.
+**What this shows.** The answer depends on whether the data fits in cache. At the small size, layout alone buys nothing (1.05x) and the whole SoA gain is SIMD. At the large size it flips: streaming 24 bytes instead of 64 per entity is worth 2.3-2.4x on its own, and SIMD multiplies a further 1.4x on top. The SIMD factor shrinks as the working set grows, because wider arithmetic helps less once the loop is waiting on memory.
 
-**What it does not show.** The SoA arm changes two things at once: the layout, and loops that layout makes vectorizable. This benchmark does not separate them. The spread between runs comes from a loaded machine. Clean numbers on AC power are still to be measured.
+**What it does not show.** `-fno-tree-vectorize` applies to the whole binary, so the heap and pool arms change a little too (the heap arm is up to 1.25x slower at the small size without it; the pool arm moves by 1-12%). The SIMD column compares the SoA arm with itself, so it is not affected by that. These are GCC's auto-vectorized 16-byte SSE loops, not hand-written intrinsics.
 
 ## The pool: `include/tick/slot_map.hpp`
 
@@ -67,6 +67,7 @@ cmake -S . -B build          # Release by default; -Werror on GCC/Clang, /WX on 
 cmake --build build
 ctest --test-dir build       # 41 checks: SlotMap, SoA columns, all three worlds bit-identical
 ./build/tick_bench           # the three sizes above
+./build/tick_bench_novec     # same, auto-vectorizer off (GCC/Clang only)
 ./build/tick_bench --players 20000 --shots 3000 --life 96 --ticks 3840 --rounds 3
 ```
 
@@ -83,8 +84,7 @@ tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool
 
 ## Next
 
-- Re-run all three arms on AC power with the machine idle, and replace both tables with one.
-- Split the SoA gain into its two parts: run the SoA arm with vectorization off (`-fno-tree-vectorize`).
+- Try AVX2 (`-march=native`, 32-byte vectors) and see whether the SIMD factor grows at the small size and stays flat at the large one, as the memory-bound reading predicts.
 - Model a busy allocator: interleave short-lived packet-sized allocations, to measure how much heap scatter real servers add.
 
 ## License
