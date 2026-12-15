@@ -39,8 +39,24 @@ Drawn by `scripts/plot_readme.py` from [the raw output](results/bench-2026-12-14
 **What it does not show.**
 - The pool gain is smaller than "pools are 10x faster" folklore. glibc's allocator hands freed 64-byte chunks back in LIFO order, so heap entities in a single-purpose process stay fairly close together.
 - Each tick also does real work: an input per player, position integration and a random draw per entity. Memory is only part of the cost.
-- A real server interleaves other allocations (packets, strings), which would scatter heap entities further. That is not modelled here.
+- The heap arm has the allocator to itself here, which flatters it. With other allocations going on, as in a real server, the pool's lead grows to 1.3-2.1x: see [the next section](#a-busy-allocator-packets-in-the-same-heap).
 - These numbers come from one laptop under WSL2. CI runs the benchmark only as a smoke test, because shared runners are too noisy to quote. Earlier runs, including one on battery: [2026-12-08](results/bench-2026-12-08.txt), [2026-12-10](results/bench-2026-12-10-soa.txt).
+
+## A busy allocator: packets in the same heap
+
+A real server also allocates packets and strings all the time, and they leave holes in the heap that new entities land in. `--packets 1` models that: 4 buffers per player stay live (32-543 bytes), and between ticks one per player is freed and replaced at random. All three arms get the same traffic from the same seed, outside the timed region, so a tick pays for where its entities ended up and not for the packets' own `malloc`.
+
+Quiet and busy runs alternated, two of each, pinned to one core, 1,920 ticks x 3 rounds ([raw output](results/bench-2026-12-15-busy.txt)). Medians per tick:
+
+| Size | Heap: quiet → busy | Pool: quiet → busy | SoA: quiet → busy | Pool vs heap, quiet | Pool vs heap, busy |
+|---|---|---|---|---|---|
+| small: 10,600 entities | 21.8-23.9 → 29.0-30.0 µs | 20.2-23.6 → 19.8-23.2 µs | 12.6-13.8 → 13.9-14.0 µs | 1.02-1.08x | **1.30-1.46x** |
+| medium: 106,000 | 361-375 → 698-751 µs | 287-291 → 341-360 µs | 168 → 184-195 µs | 1.26-1.29x | **2.05-2.09x** |
+| large: 530,000 | 3,879-4,144 → 5,625-5,902 µs | 3,060-3,212 → 3,428-3,628 µs | 1,019-1,112 → 1,484-1,545 µs | 1.27-1.29x | **1.63-1.64x** |
+
+**What this shows.** Traffic elsewhere in the process makes the heap version 1.3-2x slower, without a line of the simulation changing. At the large size the heap arm's p99 goes from 6.0-6.2 ms to 8.7-9.2 ms, past the 7.8 ms budget: it missed 85-157 of the last round's 1,920 ticks, and the pool missed 0-2. The benchmark also reports how many projectiles sit more than 4 KB from the one updated before them; that share rises at every size (13 to 94%, 25 to 47%, 25 to 35%).
+
+**What it does not show.** The traffic also pushes entity data out of the cache before each tick, which is why the pool (up to 1.2x) and SoA (up to 1.5x) slow down too. Comparing the arms under the same traffic cancels most of that, not all. The packet rate, sizes and lifetimes are a plausible model, not a trace from a real server, and other allocators than glibc's may scatter less.
 
 ## Where the SoA gain comes from: layout vs SIMD
 
@@ -94,10 +110,11 @@ A fixed-capacity slot map with generational handles:
 ```bash
 cmake -S . -B build          # Release by default; -Werror on GCC/Clang, /WX on MSVC
 cmake --build build
-ctest --test-dir build       # 41 checks: SlotMap, SoA columns, all three worlds bit-identical
+ctest --test-dir build       # 46 checks: SlotMap, SoA columns, packet traffic, all three worlds bit-identical
 ./build/tick_bench           # the three sizes above
 ./build/tick_bench_novec     # same, auto-vectorizer off (GCC/Clang only)
 ./build/tick_bench_avx2      # same, 32-byte AVX2 vectors (x86 with AVX2 only)
+./build/tick_bench --packets 1   # busy allocator: packet traffic between ticks
 ./build/tick_bench --players 20000 --shots 3000 --life 96 --ticks 3840 --rounds 3
 ```
 
@@ -108,13 +125,14 @@ CI builds with GCC and Clang (warnings as errors), runs the tests, and runs them
 ```
 include/tick/slot_map.hpp   the pool
 include/tick/world.hpp      Entity (64 B, one cache line), the workload, HeapWorld, PoolWorld, SoaWorld
+include/tick/traffic.hpp    packet traffic for the busy-allocator runs
 src/bench.cpp               per-tick timing, percentiles, budget misses, checksum check
 tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool, SoA columns, worlds identical
 ```
 
 ## Next
 
-- Model a busy allocator: interleave short-lived packet-sized allocations, to measure how much heap scatter real servers add.
+- Rerun the busy-allocator comparison with jemalloc and mimalloc, to see how much of the scatter is glibc's.
 
 ## License
 
