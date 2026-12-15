@@ -70,7 +70,15 @@ If the large size is memory-bound, wider vectors should help mostly while the da
 
 **What this shows.** Doubling the vector width is worth only 3-15%. It helps most at the small size, where the loops are compute-bound, and adds little once the working set spills out of cache. That is what the layout-vs-SIMD split predicted: past the caches, the bytes streamed matter more than the arithmetic width. The real 2-3x came from the layout.
 
-**What it does not show.** The pool arm got slower at the small size in the AVX2 build (20.3-20.5 to 23.8-24.2 µs). Why is not profiled yet. AVX2 is not the default: a binary built with it does not run on CPUs without AVX2.
+**Why the pool got slower.** At the small size the pool arm loses time in the AVX2 build (20.3-20.5 to 23.8-24.2 µs). The cause is one compiler decision in the players loop. The default build updates x, y and z in one pass. With `-mavx2`, GCC 13 splits the loop in two ([loop distribution](https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html)): x and y first, then a second pass over the same 64-byte structs just for z. It vectorizes that second pass by picking one float out of each struct with `vpermd` shuffles. Turning off only that split brings the time back (medians of 7 alternating runs, pinned to one core, [raw output](results/pool-avx2-2026-12-15.txt)):
+
+| Pool arm | Players loop alone (1,000 players) | Full tick (10,600 entities) |
+|---|---|---|
+| SSE2 (default) | 2.4 µs | 21.9 µs |
+| AVX2 | 5.0 µs | 24.7 µs |
+| AVX2, `-fno-tree-loop-distribution` | 2.4 µs | 21.3 µs |
+
+The SoA arm has nothing to gather, because each axis is already its own array. The benchmark keeps the plain AVX2 flags, since that is what a project gets by default. AVX2 itself is not the default here: a binary built with it does not run on CPUs without AVX2.
 
 ## The pool: `include/tick/slot_map.hpp`
 
@@ -106,7 +114,6 @@ tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool
 
 ## Next
 
-- Profile why the pool arm slows down at the small size under AVX2 (`perf stat`: instructions, frequency).
 - Model a busy allocator: interleave short-lived packet-sized allocations, to measure how much heap scatter real servers add.
 
 ## License
