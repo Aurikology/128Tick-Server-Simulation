@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "tick/slot_map.hpp"
+#include "tick/traffic.hpp"
 #include "tick/world.hpp"
 
 using namespace tick;
@@ -119,7 +120,27 @@ static void columns_swap_remove_and_full() {
     check(c.px.data() == base, "storage never moves");
 }
 
+static void packet_traffic_is_deterministic() {
+    PacketTraffic a(64, 32, 9), b(64, 32, 9), off(0, 32, 9);
+    const auto before = a.fingerprint();
+    for (int i = 0; i < 50; ++i) { a.step(); b.step(); off.step(); }
+    check(a.fingerprint() == b.fingerprint(), "same seed, same packet traffic");
+    check(a.fingerprint() != before, "step() replaces packets");
+    check(a.live() == 64 && off.live() == 0, "live packet count never changes; 0 switches it off");
+}
+
+static void traffic_does_not_touch_the_simulation() {
+    const Workload w{200, 30, 20, 3};
+    HeapWorld quiet(w), busy(w);
+    PacketTraffic traffic(4 * w.players, w.players, 7);
+    for (int t = 0; t < 200; ++t) { quiet.tick(); traffic.step(); busy.tick(); }
+    check(quiet.checksum() == busy.checksum(), "packet traffic leaves the simulation bit-identical");
+    check(busy.scatter() >= 0 && busy.scatter() <= 1, "scatter is a share");
+}
+
 int main() {
+    packet_traffic_is_deterministic();
+    traffic_does_not_touch_the_simulation();
     create_get_remove();
     packed_after_removes();
     stale_handle_after_reuse();

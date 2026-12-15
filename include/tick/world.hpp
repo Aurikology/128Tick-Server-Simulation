@@ -135,6 +135,18 @@ public:
         for (auto* e : shots_) acc = fold(acc, *e);
         return acc;
     }
+    // Share of projectiles that sit more than a 4 KB page away from the one updated before them.
+    // Near 0 the loop is almost a linear walk; near 1 every step is a jump.
+    double scatter() const {
+        if (shots_.size() < 2) return 0;
+        std::size_t far = 0;
+        for (std::size_t i = 1; i < shots_.size(); ++i) {
+            const auto a = reinterpret_cast<std::uintptr_t>(shots_[i - 1]);
+            const auto b = reinterpret_cast<std::uintptr_t>(shots_[i]);
+            far += (a > b ? a - b : b - a) > 4096;
+        }
+        return static_cast<double>(far) / static_cast<double>(shots_.size() - 1);
+    }
 
 private:
     Workload w_;

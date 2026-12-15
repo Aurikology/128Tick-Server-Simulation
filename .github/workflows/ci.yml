@@ -18,7 +18,9 @@ jobs:
       - name: Tests
         run: ctest --test-dir build --output-on-failure
       - name: Benchmark smoke run (short; numbers from shared CI runners are not quoted)
-        run: ./build/tick_bench --ticks 256 --warmup 64 --rounds 1
+        run: |
+          ./build/tick_bench --ticks 256 --warmup 64 --rounds 1
+          ./build/tick_bench --ticks 256 --warmup 64 --rounds 1 --packets 1
 
   sanitizers:
     runs-on: ubuntu-24.04
