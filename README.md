@@ -58,6 +58,20 @@ To separate them, the build also produces `tick_bench_novec`: the same source co
 
 **What it does not show.** `-fno-tree-vectorize` applies to the whole binary, so the heap and pool arms change a little too (the heap arm is up to 1.25x slower at the small size without it; the pool arm moves by 1-12%). The SIMD column compares the SoA arm with itself, so it is not affected by that. These are GCC's auto-vectorized 16-byte SSE loops, not hand-written intrinsics.
 
+### Wider SIMD: AVX2
+
+If the large size is memory-bound, wider vectors should help mostly while the data fits in cache. `tick_bench_avx2` is the same source built with `-mavx2 -mno-fma` (32-byte vectors, and no fused multiply-add, so the floats stay the same). GCC vectorizes 34 loops instead of 18. Two runs alternating with the default build, same machine and power ([raw output](results/bench-2026-12-14-avx2.txt)):
+
+| Size | SoA median, SSE2 | SoA median, AVX2 | AVX2 gain |
+|---|---|---|---|
+| small: 10,600 entities | 13.9 µs | 12.1-13.0 µs | 1.07-1.15x |
+| medium: 106,000 | 167.7-173.6 µs | 162.3-165.0 µs | 1.03-1.05x |
+| large: 530,000 | 1,033-1,036 µs | 984-989 µs | 1.05x |
+
+**What this shows.** Doubling the vector width is worth only 3-15%. It helps most at the small size, where the loops are compute-bound, and adds little once the working set spills out of cache. That is what the layout-vs-SIMD split predicted: past the caches, the bytes streamed matter more than the arithmetic width. The real 2-3x came from the layout.
+
+**What it does not show.** The pool arm got slower at the small size in the AVX2 build (20.3-20.5 to 23.8-24.2 µs). Why is not profiled yet. AVX2 is not the default: a binary built with it does not run on CPUs without AVX2.
+
 ## The pool: `include/tick/slot_map.hpp`
 
 A fixed-capacity slot map with generational handles:
@@ -75,6 +89,7 @@ cmake --build build
 ctest --test-dir build       # 41 checks: SlotMap, SoA columns, all three worlds bit-identical
 ./build/tick_bench           # the three sizes above
 ./build/tick_bench_novec     # same, auto-vectorizer off (GCC/Clang only)
+./build/tick_bench_avx2      # same, 32-byte AVX2 vectors (x86 with AVX2 only)
 ./build/tick_bench --players 20000 --shots 3000 --life 96 --ticks 3840 --rounds 3
 ```
 
@@ -91,7 +106,7 @@ tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool
 
 ## Next
 
-- Try AVX2 (`-march=native`, 32-byte vectors) and see whether the SIMD factor grows at the small size and stays flat at the large one, as the memory-bound reading predicts.
+- Profile why the pool arm slows down at the small size under AVX2 (`perf stat`: instructions, frequency).
 - Model a busy allocator: interleave short-lived packet-sized allocations, to measure how much heap scatter real servers add.
 
 ## License

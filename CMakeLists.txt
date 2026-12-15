@@ -26,6 +26,17 @@ if(NOT MSVC)
   target_compile_options(tick_bench_novec PRIVATE -fno-tree-vectorize)
 endif()
 
+# Same benchmark with 32-byte AVX2 vectors instead of the default 16-byte SSE2, to test the
+# README's memory-bound reading: wider SIMD should help the cache-resident small size and do
+# little at the large size. FMA stays off so every arm computes the same floats.
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-mavx2 TICK_HAS_AVX2)
+if(NOT MSVC AND TICK_HAS_AVX2)
+  add_executable(tick_bench_avx2 src/bench.cpp)
+  target_link_libraries(tick_bench_avx2 PRIVATE tick)
+  target_compile_options(tick_bench_avx2 PRIVATE -mavx2 -mno-fma)
+endif()
+
 add_executable(tick_tests tests/test_slot_map.cpp)
 target_link_libraries(tick_tests PRIVATE tick)
 
