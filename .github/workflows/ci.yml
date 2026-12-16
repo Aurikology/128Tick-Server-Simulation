@@ -21,6 +21,26 @@ jobs:
         run: |
           ./build/tick_bench --ticks 256 --warmup 64 --rounds 1
           ./build/tick_bench --ticks 256 --warmup 64 --rounds 1 --packets 1
+      - name: Bad arguments stop before a run
+        run: |
+          ./build/tick_bench --help
+          for a in "--players" "--players -5" "--players 5x" "--nope 1" "--shots 40000000"; do
+            rc=0; ./build/tick_bench $a || rc=$?
+            [ "$rc" = 2 ] || { echo "'$a' exited $rc, want 2"; exit 1; }
+          done
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (MSVC, Release, /WX)
+        run: |
+          cmake -S . -B build
+          cmake --build build --config Release
+      - name: Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Benchmark smoke run
+        run: .\build\Release\tick_bench.exe --ticks 256 --warmup 64 --rounds 1
 
   sanitizers:
     runs-on: ubuntu-24.04
