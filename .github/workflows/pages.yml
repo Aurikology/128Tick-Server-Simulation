@@ -1,0 +1,47 @@
+name: pages
+
+# Builds the benchmark's WebAssembly from source, checks that the three layouts still agree, and
+# (on master) publishes the browser demo.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "7.0.0"
+      - run: bash scripts/build-wasm.sh _site
+      - run: node tests/wasm.test.mjs _site/tick.wasm
+      - run: python3 scripts/build_site.py _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,22 @@
+# The browser demo's WebAssembly build (scripts/build-wasm.sh, Emscripten, -O3 -msimd128), run by
+#   node tests/wasm.test.mjs _site/tick.wasm full
+# i5-14450HX, Windows 11, AC power, Node 24. Per-tick average over a batch, median of 3 rounds.
+# The four runs alternate: Windows' default treatment of a background process, then the same with
+# SetProcessInformation(ProcessPowerThrottling) opting out. Last column: entities:checksum.
+
+##### default (throttled)
+small   10600 heap 117.8 us  pool 110.6 us  soa 86.1 us 10600:10641.532254105581
+medium  106000 heap 1497.1 us  pool 1289.2 us  soa 882.4 us 106000:106528.9145903534
+large   530000 heap 10650.1 us  pool 10423.8 us  soa 5151.5 us 530000:532975.1439426922
+##### full speed
+small   10600 heap 29.2 us  pool 30.3 us  soa 17.8 us 10600:10641.532254105581
+medium  106000 heap 378.4 us  pool 374.3 us  soa 190.5 us 106000:106528.9145903534
+large   530000 heap 3838.4 us  pool 3120.8 us  soa 1369.2 us 530000:532975.1439426922
+##### default (throttled)
+small   10600 heap 117.6 us  pool 113.1 us  soa 85.2 us 10600:10641.532254105581
+medium  106000 heap 1386.2 us  pool 1285.7 us  soa 932.2 us 106000:106528.9145903534
+large   530000 heap 11828.9 us  pool 10399.1 us  soa 5380.5 us 530000:532975.1439426922
+##### full speed
+small   10600 heap 32.9 us  pool 31.1 us  soa 20.2 us 10600:10641.532254105581
+medium  106000 heap 409.5 us  pool 360.0 us  soa 231.0 us 106000:106528.9145903534
+large   530000 heap 3710.4 us  pool 3348.7 us  soa 1148.7 us 530000:532975.1439426922

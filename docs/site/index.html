@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Same game, 3.9x faster: race three memory layouts in your browser</title>
+<meta name="description" content="A game server's tick, three ways to lay out the same data in memory. Run the real C++ benchmark on your own machine, in the browser.">
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#fff; --ink:#191919; --ink2:#5f5f5f; --grid:#e7e7e7; --accent:#257de0; --rest:#8c8c8c; --warn:#c2410c; color-scheme:light dark; }
+  @media (prefers-color-scheme:dark) { :root { --bg:#111214; --ink:#efefef; --ink2:#a3a3a3; --grid:#2c2d30; --accent:#338ced; --rest:#858585; --warn:#fb923c; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:820px; margin:0 auto; padding:48px 20px 64px; }
+  h1 { font-size:clamp(26px,5vw,36px); line-height:1.2; letter-spacing:-.015em; margin:0 0 12px; text-wrap:balance; }
+  h2 { font-size:21px; margin:52px 0 6px; } p { margin:0 0 14px; max-width:66ch; } .sub { color:var(--ink2); } .small { font-size:14px; }
+  a { color:var(--accent); } code { font-size:.92em; }
+  .bars { display:grid; grid-template-columns:minmax(0,max-content) 1fr; gap:10px 14px; margin:20px 0 10px; align-items:center; }
+  .bars .name { font-size:15px; line-height:1.3; } .bars .name small { display:block; color:var(--ink2); font-size:13px; }
+  .track { position:relative; height:26px; display:flex; align-items:center; gap:8px; }
+  .bar { height:20px; background:var(--rest); border-radius:0 4px 4px 0; transition:width .5s; min-width:0; flex:none; } .bar.hi { background:var(--accent); }
+  .val { font-variant-numeric:tabular-nums; font-size:14px; white-space:nowrap; }
+  @media (prefers-reduced-motion:reduce) { .bar { transition:none; } }
+  @media (max-width:560px) { .bars { grid-template-columns:1fr; gap:2px; } .bars .name small { display:inline; margin-left:8px; } .track { margin-bottom:8px; } }
+  fieldset { border:0; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:8px; } legend { font-size:15px; padding:0; margin-bottom:6px; }
+  fieldset label { border:1px solid var(--rest); border-radius:8px; padding:9px 13px; font-size:15px; cursor:pointer; }
+  fieldset label:has(:checked) { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); } fieldset label:has(:focus-visible), button:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  input[type=radio] { accent-color:var(--accent); margin:0 7px 0 0; }
+  .go { display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; margin:16px 0; }
+  button { font:inherit; padding:11px 20px; border-radius:8px; border:0; background:var(--ink); color:var(--bg); cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
+  .err { color:var(--warn); } footer { margin-top:52px; padding-top:16px; border-top:1px solid var(--grid); font-size:14px; color:var(--ink2); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Same game, same C++, 3.9x faster. Only the memory layout changed.</h1>
+  <p class="sub">A 128 Hz game server has 7.8 ms to update everything before the next tick. This benchmark runs one simulated match three times: 50,000 players firing projectiles, 530,000 objects alive at once. Each version stores those objects differently in memory.</p>
+
+  <div class="bars" id="native"></div>
+  <p class="sub small">Median time per tick, lower is better. Measured on an Intel i5-14450HX laptop, native build (<a href="https://github.com/Aurikology/128Tick-Server-Simulation/blob/master/results/bench-2026-12-14-vec-split.txt">raw output</a>).</p>
+
+  <h2>Try it on your machine</h2>
+  <p>This is the same C++ simulation, compiled to WebAssembly. It runs the three versions in turn, three rounds each, and checks that they end in exactly the same state.</p>
+  <fieldset><legend>Match size</legend>
+    <label><input type="radio" name="size" value="small">10,600 objects</label>
+    <label><input type="radio" name="size" value="medium">106,000 objects</label>
+    <label><input type="radio" name="size" value="large" checked>530,000 objects</label>
+  </fieldset>
+  <div class="go"><button id="go">Run the race</button><span id="status" class="sub" role="status">Takes about 10 to 40 seconds.</span></div>
+  <div class="bars" id="mine" hidden></div>
+  <p id="verdict" hidden></p>
+  <p class="sub small">At full speed this build is about as fast as the native one: on the same laptop it took 3.7 to 3.8 ms, 3.1 to 3.3 ms and 1.1 to 1.4 ms (<a href="https://github.com/Aurikology/128Tick-Server-Simulation/blob/master/results/wasm-2026-12-16.txt">raw output</a>). A device in a power-saving mode can be several times slower, with a smaller gap. Keep this tab in front while it runs. Browser clocks are too coarse to time one tick, so these are averages over a batch of ticks.</p>
+
+  <h2>Why the layout matters</h2>
+  <p><strong>Separate objects.</strong> Each object is its own allocation, so the processor follows a pointer to reach every one, and they can sit anywhere in memory.</p>
+  <p><strong>One packed array.</strong> Objects sit side by side, so the processor can load the next ones early. Nothing is allocated during the match.</p>
+  <p><strong>One array per field.</strong> Moving an object needs 6 of its 16 values. Here all the x positions sit together, then all the y positions, and so on. The loop reads only what it needs, and the processor can update several objects with one instruction.</p>
+
+  <footer>The <a href="https://github.com/Aurikology/128Tick-Server-Simulation">README</a> separates how much comes from layout and how much from vector instructions, and covers other allocators and a busier server.</footer>
+</main>
+<script>
+const NATIVE = __DATA__;  // filled in by scripts/build_site.py from the results file
+const $ = (id) => document.getElementById(id);
+const NAMES = { heap: ["Separate objects", "one <code>new</code> each"], pool: ["One packed array", "a pool"], soa: ["One array per field", "structure of arrays"] };
+const ms = (us) => us >= 1000 ? `${(us / 1000).toFixed(us >= 1e4 ? 1 : 2)} ms` : `${us.toFixed(us >= 100 ? 0 : 1)} µs`;
+function bars(el, us) {
+  const top = Math.max(...Object.values(us));
+  el.innerHTML = Object.entries(NAMES).map(([k, [a, b]]) =>
+    `<div class="name">${a}<small>${b}</small></div><div class="track"><div class="bar ${k === "soa" ? "hi" : ""}" style="width:calc((100% - 130px) * ${us[k] / top})"></div><span class="val">${ms(us[k])}${k === "heap" ? "" : ` · ${(us.heap / us[k]).toFixed(1)}x`}</span></div>`).join("");
+}
+bars($("native"), NATIVE);
+
+let worker;
+const fail = (t) => { $("status").textContent = `It could not run here: ${t}`; $("status").className = "err"; $("go").disabled = false; worker?.terminate(); worker = null; };
+$("go").onclick = () => {
+  $("go").disabled = true; $("status").className = "sub"; $("status").textContent = "Starting...";
+  if (!worker) { worker = new Worker("worker.js", { type: "module" }); worker.onerror = (e) => fail(e.message || "the worker did not start"); }
+  let hidden = document.hidden;
+  const watch = () => { hidden ||= document.hidden; };
+  document.addEventListener("visibilitychange", watch);
+  worker.onmessage = ({ data }) => {
+    if (data.name) { $("status").textContent = `${Math.round(data.p * 100)}%: ${NAMES[data.name][0].toLowerCase()}`; return; }
+    document.removeEventListener("visibilitychange", watch);
+    if (data.error) return fail(data.error);
+    const r = data.done, x = r.us.heap / r.us.soa;
+    if (!r.same) return fail(`the three versions ended in different states (${r.checksum})`);
+    bars($("mine"), r.us); $("mine").hidden = $("verdict").hidden = false; $("go").disabled = false; $("go").textContent = "Run it again";
+    $("status").textContent = hidden ? "Done, but the tab was in the background for part of it, so run it again." : "Done.";
+    $("verdict").innerHTML = `On your machine, one array per field is <strong>${x.toFixed(1)}x</strong> as fast as separate objects. All three versions ended with the same ${r.entities.toLocaleString("en")} objects in the same state.`;
+  };
+  worker.postMessage({ size: document.querySelector("[name=size]:checked").value, seed: 128 });
+};
+</script>
+</body>
+</html>

@@ -19,6 +19,8 @@ All three worlds draw from the same deterministic random sequence and must end w
   <img alt="Per-tick time at 530,000 entities against the 7.8 ms budget: heap 4.27 ms median, pool 3.30 ms, structure of arrays with the vectorizer off 1.54 ms, structure of arrays 1.10 ms (3.9x the heap), all with the same checksum." src="docs/img/tick-light.svg" width="100%">
 </picture>
 
+**[Race the three layouts in your browser](https://aurikology.github.io/128Tick-Server-Simulation/)**: the same C++, compiled to WebAssembly.
+
 Drawn by `scripts/plot_readme.py` from [the raw output](results/bench-2026-12-14-vec-split.txt) analysed below.
 
 ## Results
@@ -153,6 +155,7 @@ include/tick/slot_map.hpp   the pool
 include/tick/world.hpp      Entity (64 B, one cache line), the workload, HeapWorld, PoolWorld, SoaWorld
 include/tick/traffic.hpp    packet traffic for the busy-allocator runs
 src/bench.cpp               per-tick timing, percentiles, budget misses, checksum check
+src/wasm_api.cpp            the three worlds for the browser demo (docs/site, scripts/build-wasm.sh)
 tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool, SoA columns, worlds identical
 ```
 
