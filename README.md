@@ -122,7 +122,7 @@ A fixed-capacity slot map with generational handles:
 ## Build and run
 
 ```bash
-cmake -S . -B build          # Release by default; -Werror on GCC/Clang, /WX on MSVC
+cmake -S . -B build          # Release by default; warnings are errors
 cmake --build build
 ctest --test-dir build       # 46 checks: SlotMap, SoA columns, packet traffic, all three worlds bit-identical
 ./build/tick_bench           # the three sizes above
@@ -130,9 +130,19 @@ ctest --test-dir build       # 46 checks: SlotMap, SoA columns, packet traffic, 
 ./build/tick_bench_avx2      # same, 32-byte AVX2 vectors (x86 with AVX2 only)
 ./build/tick_bench --packets 1   # busy allocator: packet traffic between ticks
 ./build/tick_bench --players 20000 --shots 3000 --life 96 --ticks 3840 --rounds 3
+./build/tick_bench --ticks 256 --rounds 1   # a quick look, a few seconds
 ```
 
-CI builds with GCC and Clang (warnings as errors), runs the tests, and runs them again under AddressSanitizer and UBSan.
+Visual Studio builds Debug unless told otherwise, so on Windows:
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release
+ctest --test-dir build -C Release
+.\build\Release\tick_bench.exe
+```
+
+CI builds with GCC, Clang and MSVC (warnings as errors), runs the tests, and runs them again under AddressSanitizer and UBSan.
 
 ## Layout
 

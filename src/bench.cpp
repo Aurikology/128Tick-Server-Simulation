@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -96,15 +98,40 @@ void header(int warmup, int ticks, int rounds) {
                 "pool med", "pool p99", "soa med", "soa p99", "pool/h", "soa/p", "over budget h/p/s", "checksum", "heap scatter");
 }
 
+constexpr const char* kUsage =
+    "usage: tick_bench [--players N] [--shots per-tick] [--life ticks] [--packets per-player]\n"
+    "                  [--ticks N] [--warmup N] [--rounds N] [--seed N]\n"
+    "With no --players, --shots or --life it runs the three preset sizes, which takes a minute or two.\n"
+    "A quick look: tick_bench --ticks 256 --rounds 1";
+
+constexpr std::uint64_t kMaxEntities = 50'000'000;  // about 3 GB per world
+
+struct Limit { const char* flag; long long lo, hi; };
+constexpr Limit kLimits[] = {
+    {"--players", 1, 50'000'000}, {"--shots", 0, 50'000'000}, {"--life", 1, 1'000'000},
+    {"--packets", 0, 64},         {"--ticks", 1, 10'000'000}, {"--warmup", 0, 10'000'000},
+    {"--rounds", 1, 1000},        {"--seed", 0, std::numeric_limits<long long>::max()},
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
     Workload w;
     int warmup = 2 * kTickRate, ticks = 30 * kTickRate, rounds = 2;
     bool custom = false;
-    for (int i = 1; i + 1 < argc; i += 2) {
+    for (int i = 1; i < argc; i += 2) {
         const std::string k = argv[i];
-        const long v = std::strtol(argv[i + 1], nullptr, 10);
+        if (k == "--help" || k == "-h") { std::puts(kUsage); return 0; }
+        // A flag with no value, or one that is not a whole number in range, must not start the
+        // default run (a minute or two) or turn into a 4-billion-player one.
+        const auto it = std::find_if(std::begin(kLimits), std::end(kLimits), [&](const Limit& l) { return k == l.flag; });
+        if (it == std::end(kLimits)) { std::fprintf(stderr, "unknown flag %s\n%s\n", k.c_str(), kUsage); return 2; }
+        char* end = nullptr;
+        const long long v = i + 1 < argc ? std::strtoll(argv[i + 1], &end, 10) : 0;
+        if (i + 1 >= argc || end == argv[i + 1] || *end != '\0' || v < it->lo || v > it->hi) {
+            std::fprintf(stderr, "%s needs a whole number from %lld to %lld\n", it->flag, it->lo, it->hi);
+            return 2;
+        }
         if (k == "--players") { w.players = static_cast<std::uint32_t>(v); custom = true; }
         else if (k == "--shots") { w.shots_per_tick = static_cast<std::uint32_t>(v); custom = true; }
         else if (k == "--life") { w.projectile_ticks = static_cast<std::uint32_t>(v); custom = true; }
@@ -112,13 +139,16 @@ int main(int argc, char** argv) {
         else if (k == "--seed") w.seed = static_cast<std::uint64_t>(v);
         else if (k == "--ticks") ticks = static_cast<int>(v);
         else if (k == "--warmup") warmup = static_cast<int>(v);
-        else if (k == "--rounds") rounds = static_cast<int>(v);
-        else { std::fprintf(stderr, "unknown flag %s\n", k.c_str()); return 2; }
+        else rounds = static_cast<int>(v);
     }
-    if (ticks < 1 || rounds < 1 || w.players < 1 || w.projectile_ticks < 1) {
-        std::fprintf(stderr, "ticks, rounds, players and life must be at least 1\n");
+    if (std::uint64_t{w.players} + std::uint64_t{w.shots_per_tick} * (w.projectile_ticks + 1ull) > kMaxEntities) {
+        std::fprintf(stderr, "players + shots x life must be at most %llu entities\n",
+                     static_cast<unsigned long long>(kMaxEntities));
         return 2;
     }
+#if !defined(NDEBUG)
+    std::fprintf(stderr, "warning: built without optimisation, so these times mean nothing. Build Release.\n");
+#endif
     header(warmup, ticks, rounds);
     if (custom) return bench("custom", w, warmup, ticks, rounds);
     int bad = 0;
