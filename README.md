@@ -142,6 +142,8 @@ ctest --test-dir build -C Release
 .\build\Release\tick_bench.exe
 ```
 
+Windows can run a background or minimised process in a power-saving mode. On this laptop that made every tick 2-5.6x slower: at 530,000 entities the heap median read 16.6 ms, over the 7.8 ms budget, when it is really 4.5 ms. `tick_bench` now opts out of that mode, and the MSVC build then gives 4.5 / 3.2 / 1.0 ms for heap / pool / SoA, close to the GCC results above ([raw output](results/bench-2026-12-16-windows-throttling.txt)).
+
 CI builds with GCC, Clang and MSVC (warnings as errors), runs the tests, and runs them again under AddressSanitizer and UBSan.
 
 ## Layout
