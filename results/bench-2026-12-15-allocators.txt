@@ -1,0 +1,149 @@
+# 2026-12-15, AC power, i5-14450HX, GCC 13.3 -O3, WSL2 Ubuntu 24.04, pinned to one core (taskset -c 4).
+# tick_bench at b16ee0a, --ticks 1920 --rounds 3, default allocator (glibc 2.39) or LD_PRELOAD of
+# jemalloc 5.3.0 (libjemalloc2) / mimalloc 2.1.2 (libmimalloc2.0). Alternated, 3 runs each, nothing left out.
+# The machine slowed down from late in run 2 through run 3: the pool arm, which does not allocate during the
+# match, went from about 3.3 to 5.2 ms at the large size. Compare ratios within a run, not times across runs.
+##### glibc --packets 0 (run 1)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      31.3      70.6      21.5      45.9      17.4      47.8   1.46x   1.23x  0/0/0  same  13%
+medium     106000     361.7     909.4     283.2     479.9     163.4     334.2   1.28x   1.73x  0/0/0  same  25%
+large      530000    3966.3    6688.2    3087.7    5459.4    1054.1    2590.4   1.28x   2.93x  2/0/0  same  25%
+##### jemalloc --packets 0 (run 1)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      23.0      51.0      20.3      29.7      12.9      23.5   1.13x   1.58x  0/0/0  same  0%
+medium     106000     312.8     724.0     283.0     570.7     161.3     350.5   1.11x   1.75x  0/0/0  same  0%
+large      530000    3511.2    5660.0    3167.7    5682.5    1039.1    2613.9   1.11x   3.05x  0/0/0  same  0%
+##### mimalloc --packets 0 (run 1)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      23.2      50.8      20.1      31.1      13.9      23.9   1.15x   1.45x  0/0/0  same  16%
+medium     106000     294.5     816.7     275.6     797.2     167.6     377.9   1.07x   1.64x  0/0/0  same  1%
+large      530000    3349.8    5500.6    2961.2    4704.2    1041.0    2300.7   1.13x   2.84x  0/0/0  same  0%
+##### glibc --packets 1 (run 1)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      28.5      58.3      20.5      34.4      14.4      27.7   1.39x   1.42x  0/0/0  same  94%
+medium     106000     695.4    1561.5     346.6     831.1     184.7     392.8   2.01x   1.88x  0/0/0  same  47%
+large      530000    5698.4    9475.2    3392.6    5459.8    1464.5    2612.6   1.68x   2.32x  84/0/0  same  35%
+##### jemalloc --packets 1 (run 1)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      23.0      63.2      21.0      59.8      14.8      48.0   1.10x   1.42x  0/0/0  same  7%
+medium     106000     401.3    1008.3     293.9     824.1     174.7     413.4   1.37x   1.68x  0/0/1  same  18%
+large      530000    4154.9    7369.2    3171.8    5157.7    1220.1    2420.7   1.31x   2.60x  7/0/0  same  16%
+##### mimalloc --packets 1 (run 1)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      22.9      34.0      20.5      31.6      14.5      27.0   1.12x   1.42x  0/0/0  same  88%
+medium     106000     415.5     992.5     323.4     788.7     182.4     392.8   1.28x   1.77x  0/0/0  same  69%
+large      530000    5888.1    9983.9    3300.8    5399.9    1276.2    2518.7   1.78x   2.59x  87/0/0  same  81%
+##### glibc --packets 0 (run 2)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      25.1      41.3      21.1      30.1      13.9      22.8   1.19x   1.52x  0/0/0  same  13%
+medium     106000     355.5     722.5     285.6     554.7     165.3     259.5   1.24x   1.73x  0/0/0  same  25%
+large      530000    3875.6    7082.2    2922.3    5035.4    1001.4    1923.8   1.33x   2.92x  3/0/0  same  25%
+##### jemalloc --packets 0 (run 2)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      22.5      33.2      20.1      29.5      13.7      22.6   1.12x   1.47x  0/0/0  same  0%
+medium     106000     303.0     695.6     267.8     505.1     163.1     334.5   1.13x   1.64x  0/0/0  same  0%
+large      530000    3405.1    5857.9    2930.9    5233.2    1002.1    2020.2   1.16x   2.92x  0/0/0  same  0%
+##### mimalloc --packets 0 (run 2)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      19.3      28.4      20.0      34.3      13.2      22.2   0.96x   1.52x  0/0/0  same  16%
+medium     106000     279.4     475.4     281.7     571.8     168.2     315.2   0.99x   1.67x  0/0/0  same  1%
+large      530000    3266.6    5512.1    2842.9    5134.2    1005.0    1903.2   1.15x   2.83x  0/0/0  same  0%
+##### glibc --packets 1 (run 2)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      29.1      53.9      20.5      39.2      14.4      25.6   1.42x   1.43x  0/0/0  same  94%
+medium     106000     654.7    1255.6     338.0     757.6     182.8     367.8   1.94x   1.85x  0/0/0  same  47%
+large      530000    5533.6    8432.4    3301.2    5002.5    1410.5    2273.3   1.68x   2.34x  72/0/0  same  35%
+##### jemalloc --packets 1 (run 2)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      20.7      37.7      19.5      40.1      13.0      20.4   1.06x   1.50x  0/0/0  same  7%
+medium     106000     399.3     768.4     306.9     564.2     177.0     300.5   1.30x   1.73x  0/0/0  same  18%
+large      530000    4381.7    8127.1    3318.6    5632.7    1763.4    3507.4   1.32x   1.88x  413/1/0  same  16%
+##### mimalloc --packets 1 (run 2)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      27.4      67.8      20.7      60.2      15.4      39.5   1.33x   1.35x  0/0/0  same  88%
+medium     106000     857.0    2089.5     517.6    1439.2     245.2     742.4   1.66x   2.11x  0/0/0  same  69%
+large      530000    8623.7   12777.0    5194.6    7209.9    2227.1    3730.9   1.66x   2.33x  1390/6/2  same  81%
+##### glibc --packets 0 (run 3)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      30.6      97.9      29.8     105.3      14.4      38.0   1.03x   2.07x  0/0/0  same  13%
+medium     106000     540.9    1749.8     405.5    1283.7     175.2     535.2   1.33x   2.31x  0/0/0  same  25%
+large      530000    6631.9    9427.1    5093.9    7454.5    1988.0    3301.7   1.30x   2.56x  324/4/0  same  25%
+##### jemalloc --packets 0 (run 3)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      23.9      80.0      21.2      61.5      18.7      40.1   1.13x   1.14x  0/0/0  same  0%
+medium     106000     398.1    1205.9     317.6     923.7     177.2     460.6   1.25x   1.79x  0/0/0  same  0%
+large      530000    4950.2    7399.1    4159.9    6279.7    1445.2    2969.8   1.19x   2.88x  11/1/0  same  0%
+##### mimalloc --packets 0 (run 3)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      24.0      69.5      21.0      55.8      14.3      28.5   1.14x   1.47x  0/0/0  same  16%
+medium     106000     310.2     890.7     286.9     909.3     165.8     432.5   1.08x   1.73x  0/0/0  same  1%
+large      530000    3931.6    6991.6    3624.7    6236.2    1225.0    2799.5   1.08x   2.96x  8/18/0  same  0%
+##### glibc --packets 1 (run 3)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      29.5     114.7      20.3      67.3      16.8      60.6   1.45x   1.21x  0/0/0  same  94%
+medium     106000    1593.8    2736.1     818.3    1581.3     288.3     681.8   1.95x   2.84x  0/0/0  same  47%
+large      530000    8057.9   11141.2    4954.1    7101.0    2022.0    3283.7   1.63x   2.45x  1283/5/0  same  35%
+##### jemalloc --packets 1 (run 3)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      24.5      58.9      20.9      53.8      14.5      32.4   1.17x   1.44x  0/0/0  same  7%
+medium     106000     581.1    1363.1     418.8    1131.5     197.0     529.2   1.39x   2.13x  0/0/0  same  18%
+large      530000    6511.7    9632.2    4944.4    6854.8    2081.1    3585.9   1.32x   2.38x  202/6/0  same  16%
+##### mimalloc --packets 1 (run 3)
+128 Hz: 7812.5 us budget per tick. 256 warm-up + 1920 timed ticks per round, 3 rounds, median of rounds.
+
+Busy allocator: 1 packet(s) per player replaced between ticks, 4 per player live, 32-543 B.
+
+size     entities  heap med  heap p99  pool med  pool p99   soa med   soa p99  pool/h   soa/p  over budget h/p/s  checksum  heap scatter
+small       10600      24.1      73.1      20.9      63.8      15.8      77.6   1.16x   1.32x  0/0/0  same  88%
+medium     106000     860.7    1924.0     562.3    1440.5     218.6     566.3   1.53x   2.57x  0/0/0  same  69%
+large      530000    8341.6   12027.5    4990.4    7123.7    2089.7    3468.6   1.67x   2.39x  1314/3/1  same  81%

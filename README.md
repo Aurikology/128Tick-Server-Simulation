@@ -39,7 +39,7 @@ Drawn by `scripts/plot_readme.py` from [the raw output](results/bench-2026-12-14
 **What it does not show.**
 - The pool gain is smaller than "pools are 10x faster" folklore. glibc's allocator hands freed 64-byte chunks back in LIFO order, so heap entities in a single-purpose process stay fairly close together.
 - Each tick also does real work: an input per player, position integration and a random draw per entity. Memory is only part of the cost.
-- The heap arm has the allocator to itself here, which flatters it. With other allocations going on, as in a real server, the pool's lead grows to 1.3-2.1x: see [the next section](#a-busy-allocator-packets-in-the-same-heap).
+- The heap arm has the allocator to itself here, which flatters it. With other allocations going on, as in a real server, the pool's lead grows to 1.3-2.1x with glibc, and to 1.1-1.4x with jemalloc: see [the next section](#a-busy-allocator-packets-in-the-same-heap).
 - These numbers come from one laptop under WSL2. CI runs the benchmark only as a smoke test, because shared runners are too noisy to quote. Earlier runs, including one on battery: [2026-12-08](results/bench-2026-12-08.txt), [2026-12-10](results/bench-2026-12-10-soa.txt).
 
 ## A busy allocator: packets in the same heap
@@ -56,7 +56,21 @@ Quiet and busy runs alternated, two of each, pinned to one core, 1,920 ticks x 3
 
 **What this shows.** Traffic elsewhere in the process makes the heap version 1.3-2x slower, without a line of the simulation changing. At the large size the heap arm's p99 goes from 6.0-6.2 ms to 8.7-9.2 ms, past the 7.8 ms budget: it missed 85-157 of the last round's 1,920 ticks, and the pool missed 0-2. The benchmark also reports how many projectiles sit more than 4 KB from the one updated before them; that share rises at every size (13 to 94%, 25 to 47%, 25 to 35%).
 
-**What it does not show.** The traffic also pushes entity data out of the cache before each tick, which is why the pool (up to 1.2x) and SoA (up to 1.5x) slow down too. Comparing the arms under the same traffic cancels most of that, not all. The packet rate, sizes and lifetimes are a plausible model, not a trace from a real server, and other allocators than glibc's may scatter less.
+**What it does not show.** The traffic also pushes entity data out of the cache before each tick, which is why the pool (up to 1.2x) and SoA (up to 1.5x) slow down too. Comparing the arms under the same traffic cancels most of that, not all. The packet rate, sizes and lifetimes are a plausible model, not a trace from a real server, and this is glibc's allocator only; the next section swaps it.
+
+### Would a better allocator do?
+
+Partly. The same binary with jemalloc 5.3.0 or mimalloc 2.1.2 swapped in through `LD_PRELOAD`, three alternated runs each ([raw output](results/bench-2026-12-15-allocators.txt)). Pool vs heap per tick, lowest to highest of the three runs:
+
+| Size | glibc: quiet / busy | jemalloc: quiet / busy | mimalloc: quiet / busy |
+|---|---|---|---|
+| small: 10,600 entities | 1.03-1.46x / 1.39-1.45x | 1.12-1.13x / **1.06-1.17x** | 0.96-1.15x / 1.12-1.33x |
+| medium: 106,000 | 1.24-1.33x / 1.94-2.01x | 1.11-1.25x / **1.30-1.39x** | 0.99-1.08x / 1.28-1.66x |
+| large: 530,000 | 1.28-1.33x / 1.63-1.68x | 1.11-1.19x / **1.31-1.32x** | 1.08-1.15x / 1.66-1.78x |
+
+**What this shows.** A good part of the pool's lead is glibc's doing. With jemalloc, the busy-server lead at the large size falls from about 1.65x to 1.3x, with no code changed. The rest stays: no allocator here beat the pool under traffic at any size. mimalloc is the best of the three when quiet, but at the large size under traffic it scatters projectiles the most (81%, against 35% for glibc and 16% for jemalloc) and gains nothing over glibc.
+
+**What it does not show.** Times from these runs should not be compared across allocators. The laptop slowed down partway through, and even the pool arm, which does not allocate during the match, became up to 1.6x slower at the large size. The ratios hold because the arms run back to back within each round. Both allocators ran with default settings, on one thread, which is not where they are strongest.
 
 ## Where the SoA gain comes from: layout vs SIMD
 
@@ -132,7 +146,7 @@ tests/test_slot_map.cpp     create/get/remove, packing, stale handles, full pool
 
 ## Next
 
-- Rerun the busy-allocator comparison with jemalloc and mimalloc, to see how much of the scatter is glibc's.
+- Replace the modelled packet traffic with an allocation trace from a real server.
 
 ## License
 
