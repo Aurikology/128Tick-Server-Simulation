@@ -35,3 +35,6 @@ ipch/
 # Misc
 *.log
 *.recipe
+
+# Browser demo output
+_site/
