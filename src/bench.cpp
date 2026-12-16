@@ -20,6 +20,12 @@
 #include "tick/traffic.hpp"
 #include "tick/world.hpp"
 
+#ifdef _WIN32  // last: its macros clash with ordinary names
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 using namespace tick;
 using Clock = std::chrono::steady_clock;
 
@@ -61,6 +67,17 @@ Stats run(const Workload& w, int warmup, int ticks) {
     s.p99 = us[std::min(us.size() - 1, us.size() * 99 / 100)];
     s.max = us.back();
     return s;
+}
+
+// Windows may run a background or minimised process in a power-saving mode, at a fraction of full
+// clock speed. A benchmark has to opt out, or it times the power policy.
+void use_full_speed() {
+#ifdef _WIN32
+    PROCESS_POWER_THROTTLING_STATE state{PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                                         PROCESS_POWER_THROTTLING_EXECUTION_SPEED, 0};
+    if (!SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof state))
+        std::fprintf(stderr, "warning: could not turn off Windows power throttling; times may be slow\n");
+#endif
 }
 
 double median_of(std::vector<double> v) {
@@ -149,6 +166,7 @@ int main(int argc, char** argv) {
 #if !defined(NDEBUG)
     std::fprintf(stderr, "warning: built without optimisation, so these times mean nothing. Build Release.\n");
 #endif
+    use_full_speed();
     header(warmup, ticks, rounds);
     if (custom) return bench("custom", w, warmup, ticks, rounds);
     int bad = 0;
